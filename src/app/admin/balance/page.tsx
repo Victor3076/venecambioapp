@@ -7,7 +7,7 @@ import { BankDepositsService, BankDeposit } from "@/services/bank-deposits"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { ArrowLeft, Scale, Landmark, TrendingUp, TrendingDown, Wallet, Calendar, Trash2, Edit, X, Search, FileUp, RotateCcw, Loader2, CheckCircle2, AlertCircle, Info, ChevronDown, ChevronUp } from "lucide-react"
+import { ArrowLeft, Scale, Landmark, TrendingUp, TrendingDown, Wallet, Calendar, Trash2, Edit, X, Search, FileUp, RotateCcw, Loader2, CheckCircle2, AlertCircle, Info, ChevronDown, ChevronUp, Check } from "lucide-react"
 import Link from "next/link"
 import { CURRENCY_LABELS } from "@/lib/constants"
 import { formatCurrency } from "@/lib/rates-utils"
@@ -42,13 +42,14 @@ export default function AdminBalancePage() {
 
     const [reconciliationCurrency, setReconciliationCurrency] = useState<string | null>(null)
     const [crossedOutTxs, setCrossedOutTxs] = useState<Set<string>>(new Set())
+    const [crossedOutUnmatched, setCrossedOutUnmatched] = useState<Set<string>>(new Set())
     const [reconciliationSearch, setReconciliationSearch] = useState("")
     const [isUploadingPdf, setIsUploadingPdf] = useState(false)
     const [pdfResults, setPdfResults] = useState<{
         filename: string
         totalFound: number
         matchedCount: number
-        unmatchedBankItems: { amount: number; filename: string }[]
+        unmatchedBankItems: { id: string; amount: number; filename: string }[]
     }[]>([])
     const [showUnmatchedDetails, setShowUnmatchedDetails] = useState(true)
     const [isDraggingFile, setIsDraggingFile] = useState(false)
@@ -61,6 +62,7 @@ export default function AdminBalancePage() {
             return
         }
         const storageKey = `reconciliation_crossed_${filterDate}_${reconciliationCurrency}`
+        const unmatchedKey = `reconciliation_crossed_unmatched_${filterDate}_${reconciliationCurrency}`
         try {
             const saved = localStorage.getItem(storageKey)
             if (saved) {
@@ -71,8 +73,19 @@ export default function AdminBalancePage() {
             } else {
                 setCrossedOutTxs(new Set())
             }
+
+            const savedUnmatched = localStorage.getItem(unmatchedKey)
+            if (savedUnmatched) {
+                const parsedUnmatched = JSON.parse(savedUnmatched)
+                if (Array.isArray(parsedUnmatched)) {
+                    setCrossedOutUnmatched(new Set(parsedUnmatched))
+                }
+            } else {
+                setCrossedOutUnmatched(new Set())
+            }
         } catch {
             setCrossedOutTxs(new Set())
+            setCrossedOutUnmatched(new Set())
         }
         setPdfResults([])
     }, [reconciliationCurrency, filterDate])
@@ -89,10 +102,33 @@ export default function AdminBalancePage() {
         }
     }
 
+    const updateCrossedOutUnmatched = (newSet: Set<string>) => {
+        setCrossedOutUnmatched(newSet)
+        if (reconciliationCurrency) {
+            const storageKey = `reconciliation_crossed_unmatched_${filterDate}_${reconciliationCurrency}`
+            try {
+                localStorage.setItem(storageKey, JSON.stringify(Array.from(newSet)))
+            } catch (e) {
+                console.error("Error guardando sobrantes tachados en localStorage", e)
+            }
+        }
+    }
+
+    const toggleUnmatched = (id: string) => {
+        const newSet = new Set(crossedOutUnmatched)
+        if (newSet.has(id)) {
+            newSet.delete(id)
+        } else {
+            newSet.add(id)
+        }
+        updateCrossedOutUnmatched(newSet)
+    }
+
     const handleClearMarks = () => {
-        if (crossedOutTxs.size === 0) return
+        if (crossedOutTxs.size === 0 && crossedOutUnmatched.size === 0) return
         if (confirm("¿Deseas desmarcar todas las transferencias de esta lista?")) {
             updateCrossedOut(new Set())
+            updateCrossedOutUnmatched(new Set())
             setPdfResults([])
             toast.success("Se han desmarcado todas las transferencias.")
         }
@@ -122,7 +158,7 @@ export default function AdminBalancePage() {
                 filename: string
                 totalFound: number
                 matchedCount: number
-                unmatchedBankItems: { amount: number; filename: string }[]
+                unmatchedBankItems: { id: string; amount: number; filename: string }[]
             }[] = []
 
             let totalNewlyMarked = 0
@@ -141,7 +177,8 @@ export default function AdminBalancePage() {
                 }
 
                 let fileNewlyMarked = 0
-                const fileUnmatched: { amount: number; filename: string }[] = []
+                const fileUnmatched: { id: string; amount: number; filename: string }[] = []
+                let unmatchedSeq = 0
 
                 // Para cada monto presente en este extracto bancario:
                 // Buscamos una operación en el sistema que aún NO esté tachada
@@ -159,6 +196,7 @@ export default function AdminBalancePage() {
                     } else {
                         // Este monto del banco no tiene operación pendiente en el sistema (sobra en el PDF)
                         fileUnmatched.push({
+                            id: `${file.name}_${unmatchedSeq++}_${amt.toFixed(2)}`,
                             amount: amt,
                             filename: file.name
                         })
@@ -805,19 +843,10 @@ export default function AdminBalancePage() {
                             {/* Banner con resultados de PDFs cargados y transferencias sobrantes */}
                             {pdfResults.length > 0 && (() => {
                                 const totalMatched = pdfResults.reduce((s, r) => s + r.matchedCount, 0)
-                                const allUnmatched = pdfResults.flatMap(r => r.unmatchedBankItems)
-
-                                // Agrupar sobrantes por monto para mostrar cantidades (ej. 0,30 x3)
-                                const groupedUnmatched: Record<string, { amount: number; count: number; filenames: Set<string> }> = {}
-                                for (const item of allUnmatched) {
-                                    const key = item.amount.toFixed(2)
-                                    if (!groupedUnmatched[key]) {
-                                        groupedUnmatched[key] = { amount: item.amount, count: 0, filenames: new Set() }
-                                    }
-                                    groupedUnmatched[key].count++
-                                    groupedUnmatched[key].filenames.add(item.filename)
-                                }
-                                const groupedList = Object.values(groupedUnmatched).sort((a, b) => b.amount - a.amount)
+                                const allUnmatched = pdfResults
+                                    .flatMap(r => r.unmatchedBankItems)
+                                    .sort((a, b) => b.amount - a.amount)
+                                const confirmedCount = allUnmatched.filter(it => crossedOutUnmatched.has(it.id)).length
 
                                 return (
                                     <div className="p-3 bg-muted/40 border-b text-xs space-y-2.5 animate-in fade-in">
@@ -857,6 +886,11 @@ export default function AdminBalancePage() {
                                                         <span>
                                                             Transferencias sobrantes en el PDF ({allUnmatched.length}):
                                                         </span>
+                                                        {confirmedCount > 0 && (
+                                                            <span className="text-[11px] font-semibold text-green-700 dark:text-green-400 bg-green-100 dark:bg-green-950/60 px-1.5 py-0.5 rounded">
+                                                                {confirmedCount} confirmada{confirmedCount > 1 ? 's' : ''}
+                                                            </span>
+                                                        )}
                                                     </div>
                                                     <button
                                                         type="button"
@@ -869,30 +903,45 @@ export default function AdminBalancePage() {
                                                 </div>
 
                                                 <p className="text-muted-foreground text-[11px] leading-relaxed">
-                                                    Salieron del banco en los PDFs, pero <strong>no tienen ninguna operación pendiente en el sistema</strong> (o exceden las registradas):
+                                                    Salieron del banco en los PDFs, pero <strong>no tienen ninguna operación pendiente en el sistema</strong>. Haz clic sobre cada monto para tacharlo a medida que lo vayas confirmando:
                                                 </p>
 
                                                 {showUnmatchedDetails && (
-                                                    <div className="flex flex-wrap gap-1.5 pt-1 max-h-36 overflow-y-auto">
-                                                        {groupedList.map((item, idx) => (
-                                                            <div 
-                                                                key={idx} 
-                                                                className="px-2 py-1 rounded bg-background/90 border border-amber-300 dark:border-amber-800 flex items-center gap-1.5 text-[11px] shadow-2xs"
-                                                                title={`Archivos: ${Array.from(item.filenames).join(', ')}`}
-                                                            >
-                                                                <span className="font-mono font-bold text-amber-950 dark:text-amber-100">
-                                                                    {formatCurrency(item.amount)}
-                                                                </span>
-                                                                {item.count > 1 && (
-                                                                    <span className="text-[10px] px-1 rounded bg-amber-200/80 dark:bg-amber-800/80 font-bold text-amber-900 dark:text-amber-200">
-                                                                        x{item.count}
+                                                    <div className="flex flex-wrap gap-1.5 pt-1 max-h-48 overflow-y-auto">
+                                                        {allUnmatched.map((item) => {
+                                                            const isCrossed = crossedOutUnmatched.has(item.id)
+                                                            return (
+                                                                <button 
+                                                                    key={item.id} 
+                                                                    type="button"
+                                                                    onClick={() => toggleUnmatched(item.id)}
+                                                                    className={`group px-2 py-1 rounded border flex items-center gap-1.5 text-[11px] transition-all cursor-pointer select-none text-left ${
+                                                                        isCrossed
+                                                                            ? 'bg-muted/70 border-muted-foreground/30 text-muted-foreground opacity-60'
+                                                                            : 'bg-background hover:bg-amber-50 dark:hover:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-100 shadow-2xs hover:border-amber-400'
+                                                                    }`}
+                                                                    title={isCrossed ? "Confirmada (clic para desmarcar)" : `Sobrante en ${item.filename} (clic para tachar)`}
+                                                                >
+                                                                    <div className={`w-3.5 h-3.5 rounded flex items-center justify-center border text-[9px] shrink-0 transition-colors ${
+                                                                        isCrossed 
+                                                                            ? 'bg-green-600 border-green-600 text-white dark:bg-green-500' 
+                                                                            : 'border-amber-400 group-hover:border-amber-600 bg-background'
+                                                                    }`}>
+                                                                        {isCrossed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                                                                    </div>
+                                                                    <span className={`font-mono font-bold ${isCrossed ? 'line-through text-muted-foreground' : ''}`}>
+                                                                        {formatCurrency(item.amount)}
                                                                     </span>
-                                                                )}
-                                                                <span className="text-[9px] text-muted-foreground uppercase truncate max-w-[90px]">
-                                                                    {Array.from(item.filenames)[0].split('.')[0]}
-                                                                </span>
-                                                            </div>
-                                                        ))}
+                                                                    <span className={`text-[9px] px-1 py-0.5 rounded font-sans uppercase truncate max-w-[90px] ${
+                                                                        isCrossed 
+                                                                            ? 'bg-muted text-muted-foreground line-through' 
+                                                                            : 'bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300'
+                                                                    }`}>
+                                                                        {item.filename.replace(/\.pdf$/i, '')}
+                                                                    </span>
+                                                                </button>
+                                                            )
+                                                        })}
                                                     </div>
                                                 )}
                                             </div>
