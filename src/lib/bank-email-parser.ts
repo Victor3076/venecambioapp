@@ -198,17 +198,15 @@ export function parseBankEmail(params: {
         }
 
         // Caso 3: Transferencia estándar recibida (ej. "Recibiste una transferencia por $66,000 de YIRMARY SARABIA en tu cuenta...")
-        const transfMatch = text.match(/transferencia\s+por\s+\$([0-9,.]+)\s+de\s+([A-ZÁÉÍÓÚÑa-záéíóúñ\s]+?)\s+en\s+tu\s+cuenta/i)
-            || text.match(/transferencia\s+de\s+([A-ZÁÉÍÓÚÑa-záéíóúñ\s]+?)\s+por\s+\$([0-9,.]+)/i)
+        const transfPorDeMatch = text.match(/transferencia\s+por\s+\$([0-9,.]+)\s+de\s+([A-ZÁÉÍÓÚÑa-záéíóúñ\s]+?)\s+en\s+tu\s+cuenta/i)
+        const transfDePorMatch = text.match(/transferencia\s+de\s+([A-ZÁÉÍÓÚÑa-záéíóúñ\s]+?)\s+por\s+\$([0-9,.]+)/i)
 
-        if (transfMatch) {
-            if (/\$/.test(transfMatch[1])) {
-                amount = parseCOPAmount(transfMatch[1])
-                clientName = transfMatch[2].trim()
-            } else {
-                clientName = transfMatch[1].trim()
-                amount = parseCOPAmount(transfMatch[2])
-            }
+        if (transfPorDeMatch) {
+            amount = parseCOPAmount(transfPorDeMatch[1])
+            clientName = transfPorDeMatch[2].trim()
+        } else if (transfDePorMatch) {
+            clientName = transfDePorMatch[1].trim()
+            amount = parseCOPAmount(transfDePorMatch[2])
         } else {
             const altAmount = text.match(/\$([0-9,.]+)/)
             if (altAmount) amount = parseCOPAmount(altAmount[1])
