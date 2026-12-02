@@ -9,7 +9,27 @@ import { Textarea } from "@/components/ui/textarea"
 import { Loader2, TrendingDown, Landmark, AlertCircle, X, Scan } from "lucide-react"
 import { createWorker } from "tesseract.js"
 import { AdjustmentsService, CashflowAdjustment } from "@/services/adjustments"
+import { TransactionsService, Transaction } from "@/services/transactions"
+import { BankDepositsService, BankDeposit } from "@/services/bank-deposits"
 import { SUPPORTED_REGIONS, CURRENCY_LABELS } from "@/lib/constants"
+import { formatCurrency } from "@/lib/rates-utils"
+
+const REGION_TO_CURRENCY: Record<string, string> = {
+    'PERU': 'PEN',
+    'CHILE': 'CLP',
+    'COLOMBIA': 'COP',
+    'USA': 'USD',
+    'VENEZUELA': 'VES'
+}
+
+function getPreviousDateStr(dateStr: string): string {
+    const [year, month, day] = dateStr.split('-').map(Number)
+    const prevDate = new Date(year, month - 1, day - 1)
+    const y = prevDate.getFullYear()
+    const m = String(prevDate.getMonth() + 1).padStart(2, '0')
+    const d = String(prevDate.getDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
+}
 
 interface AdjustmentDialogProps {
     isOpen: boolean
@@ -17,19 +37,24 @@ interface AdjustmentDialogProps {
     onSuccess: () => void
     type: 'withdrawal' | 'initialization'
     adjustmentToEdit?: CashflowAdjustment | null
+    referenceDate?: string
 }
 
-export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentToEdit }: AdjustmentDialogProps) {
+export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentToEdit, referenceDate }: AdjustmentDialogProps) {
     const [loading, setLoading] = useState(false)
     const [scanning, setScanning] = useState(false)
+    const [loadingPrevBalance, setLoadingPrevBalance] = useState(false)
+    const [previousDayBalances, setPreviousDayBalances] = useState<Record<string, number> | null>(null)
     const [currency, setCurrency] = useState('PEN')
     const [amount, setAmount] = useState('')
     const [description, setDescription] = useState('')
     const fileInputRef = useRef<HTMLInputElement>(null)
+    const hasUserEditedAmountRef = useRef(false)
 
     // Populate form if editing or reset when closed/new
     useEffect(() => {
         if (isOpen) {
+            hasUserEditedAmountRef.current = false
             if (adjustmentToEdit) {
                 setAmount(adjustmentToEdit.amount.toString())
                 setDescription(adjustmentToEdit.description || '')
@@ -43,8 +68,88 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
             setAmount('')
             setDescription('')
             setCurrency('PEN')
+            setPreviousDayBalances(null)
+            hasUserEditedAmountRef.current = false
         }
     }, [isOpen, adjustmentToEdit])
+
+    // Fetch previous day's final balances when opening new initialization
+    useEffect(() => {
+        if (!isOpen || type !== 'initialization' || adjustmentToEdit) {
+            return
+        }
+
+        let cancelled = false
+        const baseDate = referenceDate || new Date().toLocaleDateString('en-CA')
+        const prevDateStr = getPreviousDateStr(baseDate)
+
+        const fetchPreviousDayBalances = async () => {
+            setLoadingPrevBalance(true)
+            try {
+                const dateFilter = { startDate: prevDateStr, endDate: prevDateStr }
+                const [txs, deps, adjs] = await Promise.all([
+                    TransactionsService.getAll(dateFilter),
+                    BankDepositsService.getAll(dateFilter),
+                    AdjustmentsService.getByDate(prevDateStr)
+                ])
+
+                if (cancelled) return
+
+                const totals: Record<string, number> = {}
+                const addToCurrency = (currRaw: string, delta: number) => {
+                    const curr = REGION_TO_CURRENCY[currRaw] || currRaw
+                    totals[curr] = (totals[curr] || 0) + delta
+                }
+
+                // Saldo Inicial (+)
+                ;(adjs as CashflowAdjustment[])
+                    .filter(a => a.type === 'initialization')
+                    .forEach(a => addToCurrency(a.currency, Number(a.amount)))
+
+                // Ingresos por depósitos (+)
+                ;(deps as BankDeposit[]).forEach(dep => addToCurrency(dep.currency, Number(dep.amount)))
+
+                // Ops / Ventas (-)
+                ;(txs as Transaction[])
+                    .filter(tx => (tx.status === 'verified' || tx.status === 'completed') && tx.beneficiary_data?.type !== 'cash')
+                    .forEach(tx => addToCurrency(tx.currency_received, -Number(tx.amount_received)))
+
+                // Retiros (-)
+                ;(adjs as CashflowAdjustment[])
+                    .filter(a => a.type === 'withdrawal')
+                    .forEach(a => addToCurrency(a.currency, -Number(a.amount)))
+
+                setPreviousDayBalances(totals)
+            } catch (error) {
+                console.error("Error fetching previous day balance:", error)
+            } finally {
+                if (!cancelled) {
+                    setLoadingPrevBalance(false)
+                }
+            }
+        }
+
+        fetchPreviousDayBalances()
+
+        return () => {
+            cancelled = true
+        }
+    }, [isOpen, type, adjustmentToEdit, referenceDate])
+
+    // Pre-fill amount when previousDayBalances loads or currency changes
+    useEffect(() => {
+        if (!isOpen || type !== 'initialization' || adjustmentToEdit || !previousDayBalances) {
+            return
+        }
+        if (hasUserEditedAmountRef.current) return
+
+        const prevBal = previousDayBalances[currency] ?? 0
+        if (prevBal > 0) {
+            setAmount(prevBal.toFixed(2))
+        } else {
+            setAmount('')
+        }
+    }, [isOpen, type, adjustmentToEdit, previousDayBalances, currency])
 
     if (!isOpen) return null
 
@@ -232,7 +337,10 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
                             <select
                                 className="w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 outline-none"
                                 value={currency}
-                                onChange={(e) => setCurrency(e.target.value)}
+                                onChange={(e) => {
+                                    hasUserEditedAmountRef.current = false
+                                    setCurrency(e.target.value)
+                                }}
                             >
                                 {SUPPORTED_REGIONS.map(r => (
                                     <option key={r} value={r}>{CURRENCY_LABELS[r as keyof typeof CURRENCY_LABELS] || r} ({r})</option>
@@ -241,8 +349,17 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
                         </div>
 
                         <div className="grid gap-2">
-                            <div className="flex items-center justify-between">
+                            <div className="flex items-center justify-between gap-2">
                                 <label className="text-sm font-medium">Monto ({currency})</label>
+                                {type === 'initialization' && !adjustmentToEdit && (
+                                    <span className="text-xs text-muted-foreground flex items-center gap-1">
+                                        {loadingPrevBalance ? (
+                                            <><Loader2 className="w-3 h-3 animate-spin" /> Cargando día anterior...</>
+                                        ) : previousDayBalances ? (
+                                            <>Día anterior: <span className={`font-mono font-medium ${(previousDayBalances[currency] ?? 0) < 0 ? 'text-destructive' : ''}`}>{formatCurrency(previousDayBalances[currency] ?? 0)}</span></>
+                                        ) : null}
+                                    </span>
+                                )}
                                 {type === 'withdrawal' && currency === 'VES' && (
                                     <>
                                         <input 
@@ -273,6 +390,7 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
                                 placeholder="0.00"
                                 value={amount}
                                 onChange={(e) => {
+                                    hasUserEditedAmountRef.current = true
                                     const val = e.target.value.replace(/,/g, '.');
                                     if (/^\d*\.?\d*$/.test(val)) {
                                         setAmount(val);

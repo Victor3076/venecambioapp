@@ -687,6 +687,7 @@ export default function AdminBalancePage() {
                 type={adjustType}
                 onSuccess={() => loadData()}
                 adjustmentToEdit={adjustmentToEdit}
+                referenceDate={filterDate}
             />
 
             {/* Modal de Reconciliación */}
