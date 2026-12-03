@@ -12,7 +12,15 @@ import { AdjustmentsService, CashflowAdjustment } from "@/services/adjustments"
 import { TransactionsService, Transaction } from "@/services/transactions"
 import { BankDepositsService, BankDeposit } from "@/services/bank-deposits"
 import { SUPPORTED_REGIONS, CURRENCY_LABELS } from "@/lib/constants"
-import { formatCurrency } from "@/lib/rates-utils"
+import { formatCurrency, parseFormattedNumber } from "@/lib/rates-utils"
+
+function formatAmountInput(value: string): string {
+    const clean = value.replace(/\./g, '')
+    if (!/^\d*(,\d*)?$/.test(clean)) return ''
+    const [intPart, decPart] = clean.split(',')
+    const formattedInt = intPart ? intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : ''
+    return decPart !== undefined ? `${formattedInt},${decPart}` : formattedInt
+}
 
 const REGION_TO_CURRENCY: Record<string, string> = {
     'PERU': 'PEN',
@@ -45,6 +53,7 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
     const [scanning, setScanning] = useState(false)
     const [loadingPrevBalance, setLoadingPrevBalance] = useState(false)
     const [previousDayBalances, setPreviousDayBalances] = useState<Record<string, number> | null>(null)
+    const [previousDateStr, setPreviousDateStr] = useState<string>('')
     const [currency, setCurrency] = useState('PEN')
     const [amount, setAmount] = useState('')
     const [description, setDescription] = useState('')
@@ -56,7 +65,7 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
         if (isOpen) {
             hasUserEditedAmountRef.current = false
             if (adjustmentToEdit) {
-                setAmount(adjustmentToEdit.amount.toString())
+                setAmount(formatCurrency(adjustmentToEdit.amount))
                 setDescription(adjustmentToEdit.description || '')
                 setCurrency(adjustmentToEdit.currency || 'PEN')
             } else {
@@ -69,19 +78,21 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
             setDescription('')
             setCurrency('PEN')
             setPreviousDayBalances(null)
+            setPreviousDateStr('')
             hasUserEditedAmountRef.current = false
         }
     }, [isOpen, adjustmentToEdit])
 
-    // Fetch previous day's final balances when opening new initialization
+    // Fetch yesterday's final balances when opening new initialization
     useEffect(() => {
         if (!isOpen || type !== 'initialization' || adjustmentToEdit) {
             return
         }
 
         let cancelled = false
-        const baseDate = referenceDate || new Date().toLocaleDateString('en-CA')
-        const prevDateStr = getPreviousDateStr(baseDate)
+        const todayStr = new Date().toLocaleDateString('en-CA')
+        const prevDateStr = getPreviousDateStr(todayStr)
+        setPreviousDateStr(prevDateStr)
 
         const fetchPreviousDayBalances = async () => {
             setLoadingPrevBalance(true)
@@ -145,7 +156,7 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
 
         const prevBal = previousDayBalances[currency] ?? 0
         if (prevBal > 0) {
-            setAmount(prevBal.toFixed(2))
+            setAmount(formatCurrency(Number(prevBal.toFixed(2))))
         } else {
             setAmount('')
         }
@@ -248,7 +259,7 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
             
             let foundAmount = ''
             if (finalAmount > 0) {
-                foundAmount = finalAmount.toFixed(2)
+                foundAmount = formatCurrency(Number(finalAmount.toFixed(2)))
             }
             
             if (foundAmount) {
@@ -272,7 +283,8 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
 
     const handleSave = async (e: React.FormEvent) => {
         e.preventDefault()
-        if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
+        const numericAmount = parseFormattedNumber(amount)
+        if (!amount || isNaN(numericAmount) || numericAmount <= 0) {
             toast.error("Por favor ingresa un monto válido.")
             return
         }
@@ -281,14 +293,14 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
         try {
             if (adjustmentToEdit && adjustmentToEdit.id) {
                 await AdjustmentsService.update(adjustmentToEdit.id, {
-                    amount: Number(amount),
+                    amount: numericAmount,
                     currency: currency,
                     description: description || (type === 'initialization' ? 'Inicialización de saldo' : 'Retiro manual')
                 })
                 toast.success("Registro actualizado exitosamente")
             } else {
                 await AdjustmentsService.create({
-                    amount: Number(amount),
+                    amount: numericAmount,
                     currency: currency,
                     type,
                     description: description || (type === 'initialization' ? 'Inicialización de saldo' : 'Retiro manual')
@@ -356,7 +368,12 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
                                         {loadingPrevBalance ? (
                                             <><Loader2 className="w-3 h-3 animate-spin" /> Cargando día anterior...</>
                                         ) : previousDayBalances ? (
-                                            <>Día anterior: <span className={`font-mono font-medium ${(previousDayBalances[currency] ?? 0) < 0 ? 'text-destructive' : ''}`}>{formatCurrency(previousDayBalances[currency] ?? 0)}</span></>
+                                            <>
+                                                Día anterior{previousDateStr ? ` (${previousDateStr.split('-').reverse().join('/')})` : ''}:{' '}
+                                                <span className={`font-mono font-medium ${(previousDayBalances[currency] ?? 0) < 0 ? 'text-destructive' : ''}`}>
+                                                    {formatCurrency(previousDayBalances[currency] ?? 0)}
+                                                </span>
+                                            </>
                                         ) : null}
                                     </span>
                                 )}
@@ -387,13 +404,18 @@ export function AdjustmentDialog({ isOpen, onClose, onSuccess, type, adjustmentT
                             <Input
                                 type="text"
                                 inputMode="decimal"
-                                placeholder="0.00"
+                                placeholder="0,00"
                                 value={amount}
                                 onChange={(e) => {
                                     hasUserEditedAmountRef.current = true
-                                    const val = e.target.value.replace(/,/g, '.');
-                                    if (/^\d*\.?\d*$/.test(val)) {
-                                        setAmount(val);
+                                    const raw = e.target.value
+                                    if (raw === '') {
+                                        setAmount('')
+                                        return
+                                    }
+                                    const clean = raw.replace(/\./g, '')
+                                    if (/^\d*(,\d*)?$/.test(clean)) {
+                                        setAmount(formatAmountInput(clean))
                                     }
                                 }}
                                 required
