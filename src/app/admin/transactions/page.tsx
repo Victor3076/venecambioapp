@@ -16,6 +16,7 @@ import Link from "next/link"
 import { formatCurrency } from "@/lib/rates-utils"
 import { ManualTransactionDialog } from "@/components/admin/manual-transaction-dialog"
 import { ManualDiscountDialog } from "@/components/admin/manual-discount-dialog"
+import { QuoteCalculatorDialog } from "@/components/admin/quote-calculator-dialog"
 import { AdjustmentsService, CashflowAdjustment } from "@/services/adjustments"
 import { CURRENCY_LABELS } from "@/lib/constants"
 import { VENEZUELA_BANKS } from "@/lib/account-parser"
@@ -39,6 +40,7 @@ export default function AdminTransactionsPage() {
     const [filterCurrency, setFilterCurrency] = useState<string>('all')
     const [isManualModalOpen, setIsManualModalOpen] = useState(false)
     const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false)
+    const [isQuoteModalOpen, setIsQuoteModalOpen] = useState(false)
     const [adjustments, setAdjustments] = useState<CashflowAdjustment[]>([])
     const [preSelectedDepositId, setPreSelectedDepositId] = useState<string | null>(null)
     const [userRole, setUserRole] = useState<string | null>(null)
@@ -531,6 +533,9 @@ export default function AdminTransactionsPage() {
                     </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" className="text-xs text-primary border-primary/30 hover:bg-primary/5" onClick={() => setIsQuoteModalOpen(true)}>
+                        <Calculator className="w-3.5 h-3.5 mr-1.5" /> Cotizar
+                    </Button>
                     <Button variant="outline" size="sm" onClick={() => loadTransactions()} className="text-xs">Actualizar Lista</Button>
                     <Button variant="outline" size="sm" className="text-xs text-destructive border-destructive/20 hover:bg-destructive/5" onClick={() => setIsDiscountModalOpen(true)}>
                         <TrendingDown className="w-3.5 h-3.5 mr-1.5" /> Descuento Manual
@@ -1538,6 +1543,11 @@ export default function AdminTransactionsPage() {
                 onClose={() => { setIsManualModalOpen(false); setPreSelectedDepositId(null); }}
                 onSuccess={() => loadTransactions()}
                 initialDepositId={preSelectedDepositId}
+            />
+
+            <QuoteCalculatorDialog
+                isOpen={isQuoteModalOpen}
+                onClose={() => setIsQuoteModalOpen(false)}
             />
         </div>
     )
