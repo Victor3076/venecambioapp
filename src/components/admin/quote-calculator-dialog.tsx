@@ -16,11 +16,11 @@ interface QuoteCalculatorDialogProps {
 }
 
 const WHATSAPP_CURRENCY_NAMES: Record<string, string> = {
-    PEN: "Soles (Perú 🇵🇪)",
-    CLP: "Pesos Chilenos (Chile 🇨🇱)",
-    COP: "Pesos Colombianos (Colombia 🇨🇴)",
-    USD: "Dólares (USA 🇺🇸)",
-    VES: "Bs (Venezuela 🇻🇪)",
+    PEN: "Soles   🇵🇪",
+    CLP: "Pesos Chilenos  🇨🇱",
+    COP: "Pesos Colombianos  🇨🇴",
+    USD: "Dólares  🇺🇸",
+    VES: "Bs  🇻🇪",
 }
 
 export function QuoteCalculatorDialog({ isOpen, onClose }: QuoteCalculatorDialogProps) {
@@ -135,12 +135,14 @@ export function QuoteCalculatorDialog({ isOpen, onClose }: QuoteCalculatorDialog
             `💱 *Cotización Venecambio* ✨`,
             ``,
             `📤 *Envías:* ${sentFormatted} ${sourceLabel}`,
+            ``,
             `📥 *Recibes:* ${receivedFormatted} ${targetLabel}`,
         ]
 
         if (targetCurrency === 'VES') {
             const bcvFormatted = formatCurrency(parseFormattedNumber(amountBcv), 'USD')
-            lines.push(`💵 *Equivale a:* ${bcvFormatted} Dólares (a tasa BCV)`)
+            lines.push(``)
+            lines.push(`💵 *Equivale a:* ${bcvFormatted} Dólares  a tasa BCV`)
         }
 
         return lines.join('\n')
