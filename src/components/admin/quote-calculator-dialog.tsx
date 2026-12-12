@@ -145,6 +145,9 @@ export function QuoteCalculatorDialog({ isOpen, onClose }: QuoteCalculatorDialog
             lines.push(`💵 *Equivale a:* ${bcvFormatted} Dólares  a tasa BCV`)
         }
 
+        lines.push(``)
+        lines.push(`🌐 Puedes consultar en venecambio.com`)
+
         return lines.join('\n')
     }
 
