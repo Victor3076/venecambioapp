@@ -968,29 +968,50 @@ export default function AdminTransactionsPage() {
                                                             const cleanAcc = (bData.account_number || "").replace(/\D/g, "");
                                                             const isPM = bData.details?.venezuela_type === 'Pago Móvil' || (isVes && cleanAcc.length === 11);
                                                             
-                                                            if (!isPM) return null;
+                                                            if (isPM) {
+                                                                return (
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        className="h-7 text-[10px] font-bold text-primary border-primary/20 hover:bg-primary/5"
+                                                                        onClick={() => {
+                                                                            const bName = bData.bank_name?.toLowerCase() || "";
+                                                                            const bankEntry = Object.entries(VENEZUELA_BANKS).find(([_, name]) => {
+                                                                                const n = name.toLowerCase();
+                                                                                return n === bName || n.includes(bName) || bName.includes(n);
+                                                                            });
+                                                                            const bankCode = bankEntry ? bankEntry[0] : "";
+                                                                            const phone = bData.account_number || ""
+                                                                            const id = (bData.details?.id_number || "").replace(/[^0-9]/g, "")
+                                                                            const amountStr = Number(selectedTx.amount_received).toFixed(2).replace('.', ',');
+                                                                            copyToClipboard(`${bankCode} ${phone} V${id} ${amountStr}`)
+                                                                        }}
+                                                                    >
+                                                                        Copiar Pago Móvil
+                                                                    </Button>
+                                                                );
+                                                            }
 
-                                                            return (
-                                                                <Button
-                                                                    variant="outline"
-                                                                    size="sm"
-                                                                    className="h-7 text-[10px] font-bold text-primary border-primary/20 hover:bg-primary/5"
-                                                                    onClick={() => {
-                                                                        const bName = bData.bank_name?.toLowerCase() || "";
-                                                                        const bankEntry = Object.entries(VENEZUELA_BANKS).find(([_, name]) => {
-                                                                            const n = name.toLowerCase();
-                                                                            return n === bName || n.includes(bName) || bName.includes(n);
-                                                                        });
-                                                                        const bankCode = bankEntry ? bankEntry[0] : "";
-                                                                        const phone = bData.account_number || ""
-                                                                        const id = (bData.details?.id_number || "").replace(/[^0-9]/g, "")
-                                                                        const amountStr = Number(selectedTx.amount_received).toFixed(2).replace('.', ',');
-                                                                        copyToClipboard(`${bankCode} ${phone} V${id} ${amountStr}`)
-                                                                    }}
-                                                                >
-                                                                    Copiar Pago Móvil
-                                                                </Button>
-                                                            );
+                                                            if (isVes && bData.type !== 'cash' && cleanAcc.length > 0) {
+                                                                return (
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        className="h-7 text-[10px] font-bold text-primary border-primary/20 hover:bg-primary/5"
+                                                                        onClick={() => {
+                                                                            const cleanId = (bData.details?.id_number || "").replace(/\D/g, "");
+                                                                            const formattedId = cleanId.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+                                                                            const amountStr = formatCurrency(selectedTx.amount_received, selectedTx.currency_received);
+                                                                            const lines = [cleanAcc, formattedId, amountStr].filter(Boolean);
+                                                                            copyToClipboard(lines.join("\n"));
+                                                                        }}
+                                                                    >
+                                                                        Copiar Transferencia
+                                                                    </Button>
+                                                                );
+                                                            }
+
+                                                            return null;
                                                         }
                                                     )()}
                                                 </div>
