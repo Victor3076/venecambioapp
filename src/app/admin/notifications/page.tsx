@@ -67,23 +67,31 @@ export default function AdminNotificationsPage() {
         setSending(true)
         try {
             if (isBroadcast) {
-                // For broadcast, we create one record per user in this implementation 
-                // In a huge app, we'd use a different approach, but for Venecambio this works.
-                const { data: allUsers } = await supabase.from('profiles').select('id')
-                if (allUsers) {
-                    await Promise.all(allUsers.map(u =>
-                        NotificationsService.create({
-                            user_id: u.id,
-                            title,
-                            message,
-                            type: 'info',
-                            data: { source: 'admin_broadcast' }
-                        })
-                    ))
-                    // Also create a "log" entry in notifications for the admin history view
-                    // We'll use a dummy/null user or just mark its type
+                const { data: { session } } = await supabase.auth.getSession()
+                if (!session?.access_token) {
+                    throw new Error("Sesión expirada. Inicia sesión nuevamente.")
                 }
-                toast.success("Notificación enviada a todos los usuarios")
+
+                const response = await fetch('/api/notifications/broadcast', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${session.access_token}`
+                    },
+                    body: JSON.stringify({
+                        title,
+                        message,
+                        url: '/'
+                    })
+                })
+
+                const result = await response.json()
+                if (!response.ok) {
+                    throw new Error(result.error || "Error al enviar notificación masiva")
+                }
+
+                const totalPush = (result.webSent || 0) + (result.nativeSent || 0)
+                toast.success(`Notificación enviada (${totalPush} dispositivos push, ${result.inAppCount || 0} perfiles)`)
             } else {
                 await NotificationsService.create({
                     user_id: selectedUser.id,
@@ -253,7 +261,7 @@ export default function AdminNotificationsPage() {
                         </h4>
                         <ul className="text-xs text-blue-700 space-y-2 list-disc pl-4">
                             <li>Usa títulos cortos y llamativos.</li>
-                            <li>Las notificaciones masivas llegan a todos los perfiles registrados.</li>
+                            <li>Las notificaciones masivas llegan a todos los perfiles registrados y a los visitantes de venecambio.com con notificaciones activadas.</li>
                             <li>Asegúrate de que la información sea relevante para evitar molestias.</li>
                         </ul>
                     </div>

@@ -73,7 +73,7 @@ self.addEventListener('notificationclick', function (event) {
     console.log('[firebase-messaging-sw.js] Notification click received.');
     event.notification.close();
 
-    const targetUrl = event.notification.data?.url || '/admin/transactions';
+    const targetUrl = event.notification.data?.url || event.notification.data?.FCM_MSG?.data?.url || '/';
 
     event.waitUntil(clients.matchAll({
         type: 'window',
@@ -81,7 +81,7 @@ self.addEventListener('notificationclick', function (event) {
     }).then(function (clientList) {
         for (var i = 0; i < clientList.length; i++) {
             var client = clientList[i];
-            if ((client.url.includes('/admin') || client.url.includes('/dashboard')) && 'focus' in client) {
+            if (client.url.startsWith(self.location.origin) && 'focus' in client) {
                 if ('navigate' in client && targetUrl) {
                     client.navigate(targetUrl);
                 }

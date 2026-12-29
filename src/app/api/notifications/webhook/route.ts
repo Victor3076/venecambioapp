@@ -28,10 +28,10 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: 'Invalid payload' }, { status: 400 });
         }
 
-        // Skip cross_currency_alert because sendCrossCurrencyAlertToAdmins already sent the push directly
-        if (notification.type === 'cross_currency_alert') {
-            console.log('Skipping cross_currency_alert push in generic webhook (already handled)');
-            return NextResponse.json({ success: true, message: 'Skipped cross_currency_alert' });
+        // Skip types whose push is already sent directly by dedicated endpoints
+        if (notification.type === 'cross_currency_alert' || notification.type === 'admin_broadcast') {
+            console.log(`Skipping ${notification.type} push in generic webhook (already handled)`);
+            return NextResponse.json({ success: true, message: `Skipped ${notification.type}` });
         }
 
         // 2. Fetch ALL User's FCM Tokens

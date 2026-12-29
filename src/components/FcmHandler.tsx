@@ -14,6 +14,7 @@ export function FcmHandler() {
     const [token, setToken] = useState<string | null>(null)
     const [showPermissionButton, setShowPermissionButton] = useState(false)
     const audioRef = useRef<HTMLAudioElement | null>(null)
+    const webListenerRegisteredRef = useRef(false)
 
     useEffect(() => {
         // Pre-load audio for instant playback
@@ -37,7 +38,7 @@ export function FcmHandler() {
         }
     }
 
-    const setupWebFcm = async (userId: string) => {
+    const setupWebFcm = async (userId: string | null) => {
         try {
             if (!messaging || !('serviceWorker' in navigator)) {
                 console.log("Web FCM: Messaging not available or no service worker support.")
@@ -75,19 +76,22 @@ export function FcmHandler() {
                 setShowPermissionButton(true)
             }
 
-            onMessage(messaging, (payload) => {
-                console.log("Web message received in foreground:", payload)
-                playChimeSound()
+            if (!webListenerRegisteredRef.current) {
+                webListenerRegisteredRef.current = true
+                onMessage(messaging, (payload) => {
+                    console.log("Web message received in foreground:", payload)
+                    playChimeSound()
 
-                const title = payload.notification?.title || payload.data?.title || 'VeneCambio'
-                const body = payload.notification?.body || payload.data?.body || 'Nueva actualización en el sistema'
+                    const title = payload.notification?.title || payload.data?.title || 'VeneCambio'
+                    const body = payload.notification?.body || payload.data?.body || 'Nueva actualización en el sistema'
 
-                toast.info(`🔔 ${title}`, {
-                    description: body,
-                    duration: 12000,
-                    position: 'top-right'
+                    toast.info(`🔔 ${title}`, {
+                        description: body,
+                        duration: 12000,
+                        position: 'top-right'
+                    })
                 })
-            })
+            }
         } catch (error: any) {
             console.error("Error setting up Web FCM:", error);
             if (error.message?.includes('Permission denied')) {
@@ -96,23 +100,35 @@ export function FcmHandler() {
         }
     }
 
-    const saveTokenToSupabase = async (token: string, platform: string, userId: string) => {
-        // Upsert into fcm_tokens table
-        const { error } = await supabase
-            .from('fcm_tokens')
-            .upsert({
-                token: token,
-                user_id: userId,
-                platform: platform,
-                last_active: new Date().toISOString()
-            }, { onConflict: 'token' })
+    const saveTokenToSupabase = async (fcmToken: string, platform: string, _userId?: string | null) => {
+        try {
+            const { data: { session } } = await supabase.auth.getSession()
+            const headers: Record<string, string> = {
+                'Content-Type': 'application/json',
+            }
+            if (session?.access_token) {
+                headers['Authorization'] = `Bearer ${session.access_token}`
+            }
 
-        if (error) {
+            const res = await fetch('/api/notifications/register-token', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                    token: fcmToken,
+                    platform,
+                }),
+            })
+
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}))
+                console.error("Error saving FCM token:", errData)
+            }
+        } catch (error) {
             console.error("Error saving FCM token:", error)
         }
     }
 
-    const setupNativeFcm = async (userId: string) => {
+    const setupNativeFcm = async (userId: string | null) => {
         try {
             // 1. Create Android Notification Channel for loud alerts
             try {
@@ -178,18 +194,16 @@ export function FcmHandler() {
 
         const checkPermissionAndSetup = async () => {
             const { data: { user } } = await supabase.auth.getUser()
-            if (!user) return
-
             const isNative = Capacitor.isNativePlatform()
 
             if (!isNative && typeof window !== 'undefined' && 'Notification' in window) {
                 if (Notification.permission === 'default') {
                     setShowPermissionButton(true)
                 } else if (Notification.permission === 'granted') {
-                    await setupWebFcm(user.id)
+                    await setupWebFcm(user?.id ?? null)
                 }
             } else if (isNative) {
-                await setupNativeFcm(user.id)
+                await setupNativeFcm(user?.id ?? null)
             }
         }
 
@@ -217,10 +231,10 @@ export function FcmHandler() {
         const permission = await Notification.requestPermission()
         if (permission === 'granted') {
             const { data: { user } } = await supabase.auth.getUser()
-            if (user) {
-                await setupWebFcm(user.id)
-                setShowPermissionButton(false)
-            }
+            await setupWebFcm(user?.id ?? null)
+            setShowPermissionButton(false)
+        } else if (permission === 'denied') {
+            setShowPermissionButton(false)
         }
     }
 
@@ -230,7 +244,7 @@ export function FcmHandler() {
                 <div className="bg-background border p-4 rounded-lg shadow-lg max-w-sm pointer-events-auto animate-in slide-in-from-bottom-5">
                     <h3 className="font-bold mb-2">Activar Notificaciones</h3>
                     <p className="text-sm text-muted-foreground mb-4">
-                        Recibe alertas inmediatas con sonido cuando se carguen operaciones.
+                        Recibe alertas inmediatas sobre tasas, promociones y tus operaciones.
                     </p>
                     <button
                         onClick={handleManualPermissionRequest}
