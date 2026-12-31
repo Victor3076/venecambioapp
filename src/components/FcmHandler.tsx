@@ -52,6 +52,11 @@ export function FcmHandler() {
                 registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
             }
 
+            // Wait until the service worker is active so getToken/pushManager.subscribe doesn't fail on first visit
+            if (!registration.active) {
+                registration = await navigator.serviceWorker.ready;
+            }
+
             console.log("Web FCM: Service worker status:", registration.active ? 'active' : 'not active');
 
             const vapidKey = "BNHpLPlpSVRXK73eeUBmIyEA7g1h-TNalsRUxav5N3ZVFd5a0B5CZx4CWhtGD-PzGWHAlKLbDMlmqZO4Ok3Xmj0"

@@ -187,15 +187,34 @@ export default function RatesPage() {
         if (!confirm("¿Enviar notificación de cambio de tasas a TODOS los clientes?")) return
         setBroadcasting(true)
         try {
-            await NotificationsService.broadcast(
-                "📈 Tasas Actualizadas",
-                broadcastMessage,
-                'info'
-            )
-            toast.success("Notificación enviada a todos los clientes exitosamente.")
+            const { data: { session } } = await supabase.auth.getSession()
+            if (!session?.access_token) {
+                throw new Error("Sesión expirada. Inicia sesión nuevamente.")
+            }
+
+            const response = await fetch('/api/notifications/broadcast', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${session.access_token}`
+                },
+                body: JSON.stringify({
+                    title: "📈 Tasas Actualizadas",
+                    message: broadcastMessage,
+                    url: '/'
+                })
+            })
+
+            const result = await response.json()
+            if (!response.ok) {
+                throw new Error(result.error || "Error al enviar notificación masiva.")
+            }
+
+            const totalPush = (result.webSent || 0) + (result.nativeSent || 0)
+            toast.success(`Notificación enviada (${totalPush} dispositivos push, ${result.inAppCount || 0} perfiles).`)
         } catch (error: any) {
             console.error("Broadcast error:", error)
-            toast.error("Error al enviar notificación masiva.")
+            toast.error(error.message || "Error al enviar notificación masiva.")
         } finally {
             setBroadcasting(false)
         }
