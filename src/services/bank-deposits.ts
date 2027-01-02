@@ -237,6 +237,17 @@ export const BankDepositsService = {
         if (error) throw error
     },
 
+    async deleteMany(ids: string[]) {
+        if (ids.length === 0) return
+        const { error } = await supabase
+            .from('bank_deposits')
+            .delete()
+            .in('id', ids)
+            .eq('status', 'available')
+
+        if (error) throw error
+    },
+
     subscribe(callback: () => void) {
         const uniqueId = Math.random().toString(36).substring(2, 9)
         const channel = supabase
